@@ -1,0 +1,423 @@
+# Kali Custom Wallpaper — Plymouth script theme
+# Keeps the wallpaper visible during boot/shutdown and supports LUKS prompts.
+#
+# Анимация «Две вспышки» (одноразовая, ровно 3 с): чёрный дракон — точно как
+# на статических обоях — виден с первого кадра, из-под него идёт цветное
+# свечение выбранного оттенка — это источник света. Первая вспышка освещает
+# половину сцены (подсветка наполовину) -> откат в темноту; вторая вспыхивает
+# полностью и переводит сцену в точный кадр background.png.
+# Слои темноты и свечения лежат ПОД драконом (силуэт всегда чёткий), а по
+# концу таймлайна все служебные слои скрываются — финальный кадр становится
+# точь-в-точь фоновым изображением background.png. После таймлайна — статика.
+
+INTRO_TICKS = 180;   /* ровно 3.0 с при частоте refresh ≈60 Гц */
+INTRO_KEYS = 10;
+MAX_PASSWORD_LENGTH = 28;
+
+/* Ключевые кадры «Двух вспышек» (всего 180 тиков = 3 с): тик ->
+   непрозрачность темноты и цветной ауры. Первая: сцена освещается
+   наполовину (темнота 0,45 = видно 55 % фона), подсветка горит
+   наполовину (0,55) -> откат в темноту. Вторая: подсветка рвётся
+   к полной (0,90 -> 1,00), сцена доходит до почти готового кадра
+   и растворяется в точном фоновом изображении. */
+intro.t[0] = 0;    intro.d[0] = 1.00;   intro.a[0] = 0.22;  /* старт: темно, свечение */
+intro.t[1] = 30;   intro.d[1] = 1.00;   intro.a[1] = 0.28;  /* пауза: свечение растёт */
+intro.t[2] = 76;   intro.d[2] = 0.45;   intro.a[2] = 0.55;  /* ВСПЫШКА 1 — половина сцены */
+intro.t[3] = 98;   intro.d[3] = 0.97;   intro.a[3] = 0.24;  /* откат — затемнение */
+intro.t[4] = 112;  intro.d[4] = 0.97;   intro.a[4] = 0.24;  /* тёмная пауза */
+intro.t[5] = 134;  intro.d[5] = 0.60;   intro.a[5] = 0.90;  /* ВСПЫШКА 2 — подсветка вперёд */
+intro.t[6] = 154;  intro.d[6] = 0.05;   intro.a[6] = 1.00;  /* пик: фон почти готов, свет полон */
+intro.t[7] = 166;  intro.d[7] = 0.025;  intro.a[7] = 0.55;  /* растворение */
+intro.t[8] = 174;  intro.d[8] = 0.01;   intro.a[8] = 0.25;  /* почти финал */
+intro.t[9] = 180;  intro.d[9] = 0.00;   intro.a[9] = 0.00;  /* финал = точные обои */
+
+SCREEN_W = Window.GetWidth();
+SCREEN_H = Window.GetHeight();
+X_CENTER = SCREEN_W / 2;
+Y_CENTER = SCREEN_H / 2;
+
+global.status = "normal";
+
+Window.SetBackgroundTopColor(0.004, 0.016, 0.022);
+Window.SetBackgroundBottomColor(0.004, 0.016, 0.022);
+
+/* Full-screen plate = the real wallpaper itself (background.png), scaled
+   with PreserveAspectCrop semantics. The animation layers (darkness, glow,
+   dragon cutout) are modulated ON TOP of it; when the timeline ends they are
+   hidden, so the final frame IS this photo, pixel for pixel. */
+background.original = Image("background.png");
+screen_ratio = SCREEN_H / SCREEN_W;
+image_ratio = background.original.GetHeight() / background.original.GetWidth();
+
+if (screen_ratio > image_ratio)
+  background.scale = SCREEN_H / background.original.GetHeight();
+else
+  background.scale = SCREEN_W / background.original.GetWidth();
+
+background.image = background.original.Scale(
+  Math.Int(background.original.GetWidth() * background.scale + 0.5),
+  Math.Int(background.original.GetHeight() * background.scale + 0.5)
+);
+background.original = NULL;
+
+background.x = Math.Int(X_CENTER - background.image.GetWidth() / 2);
+background.y = Math.Int(Y_CENTER - background.image.GetHeight() / 2);
+background.sprite = Sprite(background.image);
+background.sprite.SetPosition(background.x, background.y, -10000);
+
+/* The hand-off picture is the same photo (kept as a name for quit). */
+background.photo = background.image;
+
+/* Localized pre-rendered dragon sprites. Plymouth has no Sprite.Scale(), so
+   each small RGBA image is scaled only once here, never in refreshCallback. */
+DRAGON_SOURCE_X = 720;
+DRAGON_SOURCE_Y = 378;
+DRAGON_SOURCE_W = 410;
+DRAGON_SOURCE_H = 334;
+AURA_SOURCE_X = 650;
+AURA_SOURCE_Y = 300;
+AURA_SOURCE_W = 550;
+AURA_SOURCE_H = 480;
+
+dragon.width = Math.Int(DRAGON_SOURCE_W * background.scale + 0.5);
+dragon.height = Math.Int(DRAGON_SOURCE_H * background.scale + 0.5);
+dragon.x = Math.Int(background.x + DRAGON_SOURCE_X * background.scale + 0.5);
+dragon.y = Math.Int(background.y + DRAGON_SOURCE_Y * background.scale + 0.5);
+
+/* Покойный кадр настоящего дракона (фото без свечения). */
+dragon.source = Image("dragon-00.png");
+dragon.image = dragon.source.Scale(dragon.width, dragon.height);
+dragon.source = NULL;
+dragon.tick = 0;
+dragon.sprite = Sprite(dragon.image);
+/* Дракон — ВЕРХНИЙ слой сцены (над темнотой и свечением): силуэт чёрный
+   и чёткий с первого кадра и во все вспышки. */
+dragon.sprite.SetPosition(dragon.x, dragon.y, -9980);
+
+/* Слой темноты: полностью чёрный полный экран, непрозрачность1 -> 0. */
+darkness.source = Image("darkness.png");
+darkness.image = darkness.source.Scale(
+  Math.Int(darkness.source.GetWidth() * background.scale + 0.5),
+  Math.Int(darkness.source.GetHeight() * background.scale + 0.5)
+);
+darkness.source = NULL;
+darkness.sprite = Sprite(darkness.image);
+/* Под свечением и драконом: гасит только фон, дракон не трогает. */
+darkness.sprite.SetPosition(background.x, background.y, -9990);
+darkness.sprite.SetOpacity(1);
+
+/* Белый дракон в интро не участвует: дракон чёрный с первого кадра,
+   его проявляют только вспышки. Ресурс white-dragon.png остаётся в теме
+   (GRUB и проверки комплекта), но спрайт не создаётся. */
+
+aura.source = Image("dragon-aura.png");
+aura.width = Math.Int(AURA_SOURCE_W * background.scale + 0.5);
+aura.height = Math.Int(AURA_SOURCE_H * background.scale + 0.5);
+aura.image = aura.source.Scale(aura.width, aura.height);
+aura.source = NULL;
+aura.sprite = Sprite(aura.image);
+/* Свечение — под драконом (из-под него и подсветка), над темнотой. */
+aura.sprite.SetPosition(
+  Math.Int(background.x + AURA_SOURCE_X * background.scale + 0.5),
+  Math.Int(background.y + AURA_SOURCE_Y * background.scale + 0.5),
+  -9985
+);
+aura.sprite.SetOpacity(0.22);
+
+global.intro_done = 0;
+global.dialog_wanted = 0;
+
+/* Линейная интерполяция по ключевым кадрам таймлайна. */
+fun introValue (tick) {
+  if (tick <= intro.t[0])
+    return intro.d[0];
+  for (k = 1; k < INTRO_KEYS; k++) {
+    if (tick <= intro.t[k]) {
+      span = intro.t[k] - intro.t[k - 1];
+      if (span <= 0)
+        return intro.d[k];
+      blend = (tick - intro.t[k - 1]) / span;
+      return intro.d[k - 1] + (intro.d[k] - intro.d[k - 1]) * blend;
+    }
+  }
+  return intro.d[INTRO_KEYS - 1];
+}
+
+fun introAura (tick) {
+  if (tick <= intro.t[0])
+    return intro.a[0];
+  for (k = 1; k < INTRO_KEYS; k++) {
+    if (tick <= intro.t[k]) {
+      span = intro.t[k] - intro.t[k - 1];
+      if (span <= 0)
+        return intro.a[k];
+      blend = (tick - intro.t[k - 1]) / span;
+      return intro.a[k - 1] + (intro.a[k] - intro.a[k - 1]) * blend;
+    }
+  }
+  return intro.a[INTRO_KEYS - 1];
+}
+
+font_size = Math.Clamp(Math.Int(SCREEN_H / 44), 14, 24);
+font_name = "Sans " + font_size;
+
+fun scaledTextImage (text, max_width) {
+  image = Image.Text(text, 0.93, 0.97, 0.98, 1, font_name, "center");
+  if (image && image.GetWidth() > max_width && image.GetWidth() > 0) {
+    ratio = max_width / image.GetWidth();
+    image = image.Scale(
+      Math.Int(max_width),
+      Math.Max(1, Math.Int(image.GetHeight() * ratio))
+    );
+  }
+  return image;
+}
+
+fun hidePrompt () {
+  if (global.prompt)
+    global.prompt.sprite.SetOpacity(0);
+}
+
+fun showPrompt (text, field_y, scale) {
+  if (global.prompt && global.prompt.text == text) {
+    global.prompt.sprite.SetOpacity(1);
+    return;
+  }
+
+  hidePrompt();
+  prompt = [];
+  prompt.text = text;
+  prompt.image = scaledTextImage(text, SCREEN_W * 0.86);
+  prompt.sprite = Sprite(prompt.image);
+  prompt.sprite.SetPosition(
+    Math.Int(X_CENTER - prompt.image.GetWidth() / 2),
+    Math.Int(field_y - prompt.image.GetHeight() - 18 * scale),
+    110
+  );
+  prompt.sprite.SetOpacity(1);
+  global.prompt = prompt;
+}
+
+/* Password / question dialog. */
+fun dialogSetup () {
+  dialog = [];
+  dialog.scale = Math.Min(1, SCREEN_W / 700);
+  dialog.field_source = Image("password-field.png");
+  dialog.field.image = dialog.field_source.Scale(
+    Math.Int(dialog.field_source.GetWidth() * dialog.scale),
+    Math.Int(dialog.field_source.GetHeight() * dialog.scale)
+  );
+  dialog.field_source = NULL;
+  dialog.field.x = Math.Int(X_CENTER - dialog.field.image.GetWidth() / 2);
+  dialog.field.y = Math.Int(SCREEN_H * 0.75);
+  dialog.field.sprite = Sprite(dialog.field.image);
+  dialog.field.sprite.SetPosition(dialog.field.x, dialog.field.y, 100);
+  dialog.field.sprite.SetOpacity(0);
+
+  dialog.dot_source = Image("password-dot.png");
+  dialog.dot.size = Math.Max(7, Math.Int(dialog.dot_source.GetWidth() * dialog.scale));
+  dialog.dot.image = dialog.dot_source.Scale(dialog.dot.size, dialog.dot.size);
+  dialog.dot_source = NULL;
+  dialog.spacing = Math.Max(11, Math.Int(15 * dialog.scale));
+  dialog.margin = Math.Int(20 * dialog.scale);
+  dialog.max_bullets = Math.Min(
+    MAX_PASSWORD_LENGTH,
+    Math.Int((dialog.field.image.GetWidth() - 2 * dialog.margin) / dialog.spacing)
+  );
+
+  dialog.answer.image = NULL;
+  dialog.answer.sprite = Sprite();
+  dialog.answer.sprite.SetZ(105);
+  dialog.answer.sprite.SetOpacity(0);
+  dialog.shown_count = 0;
+  dialog.answer_wanted = 0;
+
+  global.dialog = dialog;
+}
+
+/* Показ поля/маркеров/подсказки — только после конца вспышек (intro_done). */
+fun applyDialogState () {
+  if (!global.dialog)
+    return;
+
+  d = global.dialog;
+  visible = global.dialog_wanted && global.intro_done;
+
+  if (visible) {
+    d.field.sprite.SetOpacity(1);
+    if (global.prompt)
+      global.prompt.sprite.SetOpacity(1);
+    for (i = 0; d.bullets[i]; i++) {
+      if (i < d.shown_count)
+        d.bullets[i].sprite.SetOpacity(1);
+      else
+        d.bullets[i].sprite.SetOpacity(0);
+    }
+    if (d.answer_wanted)
+      d.answer.sprite.SetOpacity(1);
+    else
+      d.answer.sprite.SetOpacity(0);
+  } else {
+    d.field.sprite.SetOpacity(0);
+    if (global.prompt)
+      global.prompt.sprite.SetOpacity(0);
+    for (i = 0; d.bullets[i]; i++)
+      d.bullets[i].sprite.SetOpacity(0);
+    d.answer.sprite.SetOpacity(0);
+  }
+}
+
+fun refreshCallback () {
+  if (global.status != "quit") {
+    dragon.tick++;
+
+    if (!global.intro_done) {
+      dark = introValue(dragon.tick);
+      aura_glow = introAura(dragon.tick);
+
+      darkness.sprite.SetOpacity(dark);
+      aura.sprite.SetOpacity(aura_glow);
+
+      if (dragon.tick >= INTRO_TICKS) {
+        global.intro_done = 1;
+        darkness.sprite.SetOpacity(0);
+        aura.sprite.SetOpacity(0);
+        /* Финальный кадр = точное фоновое изображение: служебные слои
+           (свечение, вырезка дракона) скрываются — под ними лежит photo. */
+        dragon.sprite.SetOpacity(0);
+        /* Поле пароля, отложенное до конца вспышек, показывается сейчас. */
+        applyDialogState();
+      }
+    }
+  }
+
+}
+Plymouth.SetRefreshFunction(refreshCallback);
+
+fun hideDialog () {
+  if (!global.dialog)
+    return;
+
+  global.dialog.field.sprite.SetOpacity(0);
+  global.dialog.answer.sprite.SetOpacity(0);
+  for (i = 0; global.dialog.bullets[i]; i++)
+    global.dialog.bullets[i].sprite.SetOpacity(0);
+}
+
+fun displayNormalCallback () {
+  global.status = "normal";
+  global.dialog_wanted = 0;
+  hideDialog();
+  hidePrompt();
+  if (global.message)
+    global.message.sprite.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(displayNormalCallback);
+
+fun displayPasswordCallback (prompt_text, bullet_count) {
+  global.status = "password";
+  global.dialog_wanted = 1;
+
+  if (!global.dialog)
+    dialogSetup();
+
+  dialog = global.dialog;
+  dialog.shown_count = bullet_count;
+  dialog.answer_wanted = 0;
+  showPrompt(prompt_text, dialog.field.y, dialog.scale);
+
+  for (i = 0; dialog.bullets[i] || (i < bullet_count && i < dialog.max_bullets); i++) {
+    if (!dialog.bullets[i]) {
+      dialog.bullets[i].sprite = Sprite(dialog.dot.image);
+      dialog.bullets[i].sprite.SetPosition(
+        dialog.field.x + dialog.margin + i * dialog.spacing,
+        Math.Int(dialog.field.y + (dialog.field.image.GetHeight() - dialog.dot.size) / 2),
+        105
+      );
+    }
+  }
+  applyDialogState();
+}
+Plymouth.SetDisplayPasswordFunction(displayPasswordCallback);
+
+fun displayQuestionCallback (prompt_text, entry_text) {
+  global.status = "question";
+  global.dialog_wanted = 1;
+
+  if (!global.dialog)
+    dialogSetup();
+
+  dialog = global.dialog;
+  dialog.shown_count = 0;
+  showPrompt(prompt_text, dialog.field.y, dialog.scale);
+
+  if (!entry_text)
+    entry_text = "";
+
+  if (entry_text != "") {
+    dialog.answer.image = scaledTextImage(
+      entry_text,
+      dialog.field.image.GetWidth() - 2 * dialog.margin
+    );
+    dialog.answer.sprite.SetImage(dialog.answer.image);
+    dialog.answer.sprite.SetPosition(
+      dialog.field.x + dialog.margin,
+      Math.Int(dialog.field.y + (dialog.field.image.GetHeight() - dialog.answer.image.GetHeight()) / 2),
+      105
+    );
+    dialog.answer_wanted = 1;
+  } else {
+    dialog.answer_wanted = 0;
+  }
+  applyDialogState();
+}
+Plymouth.SetDisplayQuestionFunction(displayQuestionCallback);
+
+/* Do not also register SetDisplayPromptFunction: Plymouth would invoke both
+   the generic and the specific callback for every typed character. */
+
+/* Kernel / initramfs / fsck messages remain visible near the bottom. */
+fun displayMessageCallback (text) {
+  if (!text || text == "")
+    return;
+
+  if (global.message)
+    global.message.sprite.SetOpacity(0);
+
+  message = [];
+  message.text = text;
+  message.image = scaledTextImage(text, SCREEN_W * 0.90);
+  message.sprite = Sprite(message.image);
+  message.sprite.SetPosition(
+    Math.Int(X_CENTER - message.image.GetWidth() / 2),
+    Math.Int(SCREEN_H * 0.90 - message.image.GetHeight() / 2),
+    120
+  );
+  message.sprite.SetOpacity(1);
+  global.message = message;
+}
+Plymouth.SetMessageFunction(displayMessageCallback);
+
+fun hideMessageCallback (text) {
+  if (global.message && (text == "" || text == global.message.text))
+    global.message.sprite.SetOpacity(0);
+}
+if (Plymouth.SetHideMessageFunction)
+  Plymouth.SetHideMessageFunction(hideMessageCallback);
+
+/* Freeze on the neutral dragon and keep only the wallpaper at hand-off. */
+fun quitCallback () {
+  global.status = "quit";
+  global.dialog_wanted = 0;
+  hideDialog();
+  hidePrompt();
+  if (global.message)
+    global.message.sprite.SetOpacity(0);
+  /* Static frame = the real photo: dragon without any glow. */
+  background.sprite.SetImage(background.photo);
+  aura.sprite.SetOpacity(0);
+  dragon.sprite.SetOpacity(0);
+  darkness.sprite.SetOpacity(0);
+  dragon.tick = 0;
+}
+Plymouth.SetQuitFunction(quitCallback);

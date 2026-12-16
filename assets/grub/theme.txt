@@ -1,0 +1,37 @@
+# Kali Custom Wallpaper — GRUB theme (v2.7: чёрный фон, белый дракон, белый шрифт)
+# The menu is placed on the right so it does not cover the central dragon logo.
+
+title-text: ""
+desktop-image: "desktop.png"
+desktop-color: "#000000"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ boot_menu {
+  left = 62%
+  top = 24%
+  width = 35%
+  height = 60%
+  item_color = "#ffffff"
+  selected_item_color = "#ffffff"
+  icon_width = 0
+  icon_height = 0
+  item_icon_space = 0
+  item_height = 38
+  item_padding = 2
+  item_spacing = 4
+  selected_item_pixmap_style = "select_*.png"
+}
+
++ label {
+  left = 62%
+  top = 92%
+  width = 35%
+  align = "center"
+  id = "__timeout__"
+  text = "Booting in %d seconds"
+  color = "#ffffff"
+}

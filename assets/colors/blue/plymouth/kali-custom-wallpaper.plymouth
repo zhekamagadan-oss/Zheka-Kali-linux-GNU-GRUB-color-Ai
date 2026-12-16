@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Kali Custom Wallpaper
+Description=Breathing turquoise Kali dragon animation with LUKS password dialog
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/kali-custom-wallpaper
+ScriptFile=/usr/share/plymouth/themes/kali-custom-wallpaper/kali-custom-wallpaper.script

@@ -1,0 +1,74 @@
+{
+  "source": "kali-themes 2026.4.4: /usr/share/images/kali-logos/logo.svg (dragon path only)",
+  "matte": "kali-dragon-alpha.png",
+  "matte_viewbox": [
+    10,
+    24,
+    526,
+    402
+  ],
+  "matte_pixels_per_svg_unit": 3,
+  "wallpaper_size": [
+    1920,
+    1080
+  ],
+  "wallpaper_sha256": "a6f42be17bfdbc8cb45a674091df6bbcdfe07960da2539b5aa9c68a9c18db1a8",
+  "alpha_to_wallpaper": [
+    [
+      0.23824300517105407,
+      -0.00011054728140123555,
+      735.4390776747418
+    ],
+    [
+      -0.002426925731598445,
+      0.25417755592255337,
+      393.99812129620454
+    ]
+  ],
+  "frames": 24,
+  "dragon_crop": [
+    720,
+    378,
+    1130,
+    712
+  ],
+  "aura_crop": [
+    650,
+    300,
+    1200,
+    780
+  ],
+  "glow": "blue",
+  "animation": {
+    "type": "static-glint",
+    "sweep_axis": [
+      0.72,
+      0.42
+    ],
+    "band_px": 60.9,
+    "glint_rim": 0.29095,
+    "glint_base": 0.046345,
+    "glint_band": 0.13225,
+    "aura_breath_min": 0.3,
+    "aura_breath_peak": 1.0
+  },
+  "colors": {
+    "blue": {
+      "sheen": [
+        8,
+        82,
+        255
+      ],
+      "rim": [
+        6,
+        14,
+        40
+      ],
+      "aura": [
+        14,
+        94,
+        255
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Цвет заставки Kali
+GenericName=Цвет комплекта загрузчика
+Comment=Выбор цвета заставки, экранов входа и рабочего стола (15 цветов)
+Exec=/usr/local/bin/kali-kit-colors
+Icon=preferences-desktop-wallpaper
+Terminal=false
+Categories=Settings;System;X-Kali-Utility;
+Keywords=цвет;заставка;загрузка;plymouth;boot;color;wallpaper;
+StartupNotify=true

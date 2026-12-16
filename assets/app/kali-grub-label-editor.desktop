@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Редактор меню загрузчика
+GenericName=Настройка меню загрузки
+Comment=Цвет комплекта загрузчика и надписи меню выбора ОС (GRUB)
+Exec=/usr/local/bin/kali-grub-label-editor
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;X-Kali-Utility;
+Keywords=grub;загрузчик;меню;загрузка;цвет;boot;loader;
+StartupNotify=true
